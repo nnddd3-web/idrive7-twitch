@@ -4,12 +4,16 @@
  */
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const cp = require('child_process');
 const { parseMasterM3U8, selectVariant, cleanLogin } = require('../native/nnddd3-twitch/twitch');
 const { parseMediaPlaylist, openLiveHls } = require('../native/nnddd3-twitch/hls_live');
 const { parseIrcLine, readableColor } = require('../native/nnddd3-twitch/irc_chat');
 const { createNet } = require('../native/nnddd3-twitch/netx');
+const { createService } = require('../native/nnddd3-twitch/service');
+const { createLifecycle } = require('../apps/nnddd3_twitch/lifecycle');
 const { createStage, ROOT } = require('../tools/stage');
 const { cleanText } = require('../apps/nnddd3_twitch/ui');
 
@@ -39,6 +43,7 @@ test('cyrillic.json covers 100% of UI strings and chat symbols', () => {
         path.join(ROOT, 'apps', 'nnddd3_twitch', 'ui.js'),
         path.join(ROOT, 'apps', 'nnddd3_twitch', 'store.js'),
         path.join(ROOT, 'apps', 'nnddd3_twitch', 'svc.js'),
+        path.join(ROOT, 'apps', 'nnddd3_twitch', 'lifecycle.js'),
         path.join(ROOT, 'apps', 'nnddd3_twitch', 'app.json'),
     ];
     const missing = new Set();
@@ -185,6 +190,101 @@ test('end-to-end stage: RU top, categories, favorites, search, split chat, fulls
     } finally {
         await st.close();
     }
+});
+
+/* 7. tmpfs RAM art cache & cleanup.js */
+test('art cache uses tmpfs artDir, purges legacy state/art, and cleanup.js wipes both', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'twitch-art-'));
+    const stateDir = path.join(tmp, 'state');
+    const legacyArt = path.join(stateDir, 'art');
+    const artDir = path.join(tmp, 'run-art');
+    const videoFile = path.join(tmp, 'video-shm');
+    fs.mkdirSync(stateDir);
+    fs.mkdirSync(legacyArt);
+    fs.writeFileSync(path.join(legacyArt, 'old.rgba'), Buffer.alloc(16));
+    fs.writeFileSync(videoFile, Buffer.alloc(32));
+
+    const svc = createService({ stateDir, artDir, uid: null, exit: false, quiet: true, videoPath: videoFile });
+    assert.strictEqual(fs.existsSync(legacyArt), false, 'legacy eMMC state/art must be purged');
+    assert.strictEqual(fs.existsSync(artDir), true, 'RAM artDir must be created');
+    svc.stop(0);
+
+    fs.writeFileSync(path.join(artDir, 'cached.rgba'), Buffer.alloc(64));
+    const r = cp.spawnSync(process.execPath, [path.join(ROOT, 'native', 'nnddd3-twitch', 'cleanup.js')], {
+        env: Object.assign({}, process.env, { TW_ART_DIR: artDir, TW_VIDEO_PATH: videoFile }),
+    });
+    assert.strictEqual(r.status, 0, 'cleanup.js must exit 0');
+    assert.strictEqual(fs.existsSync(videoFile), false, 'video file must be removed');
+    assert.strictEqual(fs.existsSync(artDir), false, 'RAM artDir must be removed');
+});
+
+/* 8. lifecycle: minimize modes (stop / audio / keep) and 12V battery guard */
+test('lifecycle handles SETTINGS as foreground, bgMode stop/audio, and 12V battery guard', () => {
+    let t = 1000000;
+    let fg = true;
+    let active = true;
+    let quality = '720p60';
+    let stops = 0;
+    const quals = [];
+    const toasts = [];
+    const vals = { bgMode: 'stop', parkStopMin: '60', quality: '720p60' };
+    const lc = createLifecycle({
+        now: () => t,
+        hideDebounceMs: 1500,
+        isForeground: () => fg,
+        settings: { get: (k) => vals[k] },
+        store: {
+            active: () => active,
+            playing: () => active,
+            pb: () => ({ quality }),
+            stop: () => { stops++; active = false; },
+            setQuality: (q) => { quality = q; quals.push(q); },
+            say: (m) => toasts.push(m),
+        },
+    });
+
+    // Foreground (e.g. MAIN or SETTINGS visible): no stop, fast poll
+    assert.strictEqual(lc.pollIntervalMs(), 450);
+    fg = false;
+    lc.tick();
+    assert.strictEqual(stops, 0, 'debounce must prevent immediate stop');
+    assert.strictEqual(lc.pollIntervalMs(), 500);
+    t += 1600;
+    lc.tick();
+    assert.strictEqual(stops, 1, 'bgMode=stop must stop stream after debounce');
+    assert.strictEqual(lc.pollIntervalMs(), 0, 'idle minimized app must stop polling so daemon sleeps');
+
+    // bgMode=audio: downgrades to audio_only, polls at 15s, restores 720p60 on return
+    vals.bgMode = 'audio';
+    fg = true; active = true; quality = '720p60';
+    lc.tick();
+    fg = false;
+    lc.tick();
+    t += 1600;
+    lc.tick();
+    assert.strictEqual(quality, 'audio_only', 'bgMode=audio must switch to audio_only');
+    assert.strictEqual(lc.pollIntervalMs(), 15000, 'background audio keeps 15s keepalive poll');
+    fg = true;
+    lc.tick();
+    assert.strictEqual(quality, '720p60', 'returning to foreground must restore previous quality');
+
+    // Battery guard: never false-triggers when rpm is null (bench) or > 300 (engine running)
+    lc.touchActivity();
+    t += 65 * 60000;
+    lc.tick();
+    assert.strictEqual(stops, 1, 'no false battery stop when rpm is unknown');
+    lc.onEngineSpeed({ actualValueRPMEngineCrankshaft: 3400 }); // 850 rpm
+    t += 65 * 60000;
+    lc.tick();
+    assert.strictEqual(stops, 1, 'no battery stop while engine running');
+    lc.onEngineSpeed({ actualValueRPMEngineCrankshaft: 0 }); // 0 rpm
+    t += 59 * 60000;
+    lc.tick();
+    assert.strictEqual(stops, 1, 'wait full 60 min before battery stop');
+    t += 2 * 60000;
+    lc.tick();
+    assert.strictEqual(stops, 2, 'stop after 60 min engine off');
+    assert.ok(toasts.length === 1 && toasts[0].indexOf('АКБ') >= 0, 'Russian toast shown on battery stop');
 });
 
 (async () => {

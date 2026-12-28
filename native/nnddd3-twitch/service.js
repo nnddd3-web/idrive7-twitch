@@ -15,11 +15,12 @@ const { fork } = require('child_process');
 const { createPlayer } = require('./player');
 const { cleanLogin, QUALITY_ORDER } = require('./twitch');
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const NET_UID = 13279;
 const IDLE_MS = 10 * 60 * 1000;
 const WATCH_MS = 90 * 1000;
-const ART_MAX_BYTES = 24 * 1024 * 1024;
+const DEFAULT_ART_DIR = '/run/nnddd3-twitch-art';
+const ART_MAX_BYTES = 16 * 1024 * 1024;
 const ART_TTL_MS = 90 * 1000;
 const PLAYING_STATES = ['loading', 'playing', 'buffering', 'paused'];
 
@@ -31,9 +32,26 @@ function mkdirpSync(dir) {
     try { fs.mkdirSync(abs); } catch (e) { if (e.code !== 'EEXIST') throw e; }
 }
 
+function rmDirContentsSync(dir) {
+    if (!fs.existsSync(dir)) return;
+    const names = fs.readdirSync(dir);
+    for (let i = 0; i < names.length; i++) {
+        const p = path.join(dir, names[i]);
+        try {
+            if (fs.lstatSync(p).isDirectory()) {
+                rmDirContentsSync(p);
+                fs.rmdirSync(p);
+            } else {
+                fs.unlinkSync(p);
+            }
+        } catch (e) { /* best effort */ }
+    }
+}
+
 function createService(opts) {
     const o = Object.assign({
         stateDir: process.env.TW_STATE || '/var/opt/nnddd3-twitch/state',
+        artDir: process.env.TW_ART_DIR || DEFAULT_ART_DIR,
         uid: process.env.TW_UID === '' ? null : Number(process.env.TW_UID || NET_UID),
         leasePath: process.env.TW_LEASE || '/run/mgu-uplink/lease.json',
         now: Date.now,
@@ -48,7 +66,8 @@ function createService(opts) {
     }, opts || {});
 
     const now = o.now;
-    const artDir = path.join(o.stateDir, 'art');
+    const artDir = o.artDir || DEFAULT_ART_DIR;
+    const legacyArtDir = path.join(o.stateDir, 'art');
     const logs = [];
     const log = (line) => {
         const msg = String(line);
@@ -57,7 +76,15 @@ function createService(opts) {
         if (!o.quiet) console.log('nnddd3-twitch: ' + msg);
     };
 
-    try { mkdirpSync(o.stateDir); mkdirpSync(artDir); } catch (e) { log('state mkdir: ' + e.message); }
+    try { mkdirpSync(o.stateDir); } catch (e) { log('state mkdir: ' + e.message); }
+    try { mkdirpSync(artDir); try { fs.chmodSync(artDir, 0o700); } catch (e) { /* non-fatal */ } } catch (e) { log('art mkdir: ' + e.message); }
+    if (path.resolve(artDir) !== path.resolve(legacyArtDir) && fs.existsSync(legacyArtDir)) {
+        try {
+            rmDirContentsSync(legacyArtDir);
+            fs.rmdirSync(legacyArtDir);
+            log('purged legacy eMMC art cache: ' + legacyArtDir);
+        } catch (e) { log('legacy art purge: ' + e.message); }
+    }
 
     const readJson = (name, def) => {
         try { return JSON.parse(fs.readFileSync(path.join(o.stateDir, name), 'utf8')); }
@@ -396,4 +423,4 @@ if (require.main === module) {
     process.on('SIGINT', () => svc.stop(0));
 }
 
-module.exports = { createService, VERSION, NET_UID };
+module.exports = { createService, VERSION, NET_UID, DEFAULT_ART_DIR };

@@ -19,13 +19,16 @@ const { createStore } = require('./store');
 const { createUi } = require('./ui');
 const { createCarAudio } = require('./caraudio');
 const { createFullView } = require('./fullview');
+const { createLifecycle } = require('./lifecycle');
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const W = 1600, H = 520;
 const VID = 8;
 const VIDEO_FILE = '/dev/shm/mgu-video-nnddd3-twitch';
 const WHEEL_IFACE = 'de.bmw.infotainment.controlelements.SteeringWheelPushButton';
 const WHEEL_FIELD = 'statusSearchSwitch1';
+const CDS_IFACE = 'de.bmw.infotainment.vehicle.CDS';
+const CDS_RPM_FIELD = 'statusEngineSpeed2';
 
 mgu.run({
     async start(ctx) {
@@ -64,6 +67,19 @@ mgu.run({
             const audioSync = () => audio.want(store.playing());
             process.once('exit', () => { try { audio.want(false); } catch (e) { /* exiting */ } });
 
+            /* ---------- lifecycle: minimize modes + 12V battery guard ---------- */
+            const lc = createLifecycle({
+                store,
+                settings,
+                log,
+                isForeground: () => !!(ui.isVisible('MAIN') || ui.isVisible('SETTINGS')),
+            });
+            if (ctx.signals && ctx.signals.watch) {
+                const rh = {};
+                rh[CDS_RPM_FIELD] = guard('rpm', (v) => lc.onEngineSpeed(v));
+                ctx.signals.watch(CDS_IFACE, '1', rh, log).catch(() => {});
+            }
+
             /* ---------- steering wheel next/previous stream ---------- */
             let wheelDown = 0;
             function onWheel(v) {
@@ -74,6 +90,7 @@ mgu.run({
                 if (/KEINE_AKTION/.test(val) && wheelDown) {
                     const dir = wheelDown;
                     wheelDown = 0;
+                    lc.touchActivity();
                     if (settings.get('wheel') !== false && store.playing()) store.stepStream(dir);
                 }
             }
@@ -86,8 +103,10 @@ mgu.run({
             /* ---------- periodic poll + initial browse load ---------- */
             let lastPoll = 0;
             setInterval(guard('poll', () => {
+                lc.tick();
+                const iv = lc.pollIntervalMs();
                 const t = Date.now();
-                if (t - lastPoll < (store.active() ? 450 : 950)) return;
+                if (iv <= 0 || t - lastPoll < iv) return;
                 lastPoll = t;
                 store.poll().then(guard('after poll', audioSync));
             }), 250);
@@ -113,10 +132,14 @@ mgu.run({
             }
 
             /* ---------- touch target helper ---------- */
+            const wrapBtn = (key, fn) => guard(key, function () {
+                lc.touchActivity();
+                return fn.apply(this, arguments);
+            });
             const btn = (cv, key, x, y, w, h, fn, r) => (
                 cv.fv
-                    ? (cv.fv.push({ key, x: x - 4, y: y - 4, w: w + 8, h: h + 8, run: guard(key, fn) }), cv)
-                    : FS.button(cv, key, x, y, w, h, guard(key, fn), { r: r != null ? r : 14, slop: 4 })
+                    ? (cv.fv.push({ key, x: x - 4, y: y - 4, w: w + 8, h: h + 8, run: wrapBtn(key, fn) }), cv)
+                    : FS.button(cv, key, x, y, w, h, wrapBtn(key, fn), { r: r != null ? r : 14, slop: 4 })
             );
 
             /* ---------- full-screen player layer (1920x720) ---------- */
@@ -127,8 +150,9 @@ mgu.run({
                 log,
                 W,
                 off: 'MGU_EMU_CLOSED' in process.env,
-                onMiss: () => { if (!S.chatOpen) S.overlayUntil = Date.now() + 6000; },
+                onMiss: () => { lc.touchActivity(); if (!S.chatOpen) S.overlayUntil = Date.now() + 6000; },
                 onCcu: guard('controller', (c) => {
+                    lc.touchActivity();
                     S.overlayUntil = Date.now() + 6000;
                     if (c.press) store.pauseResume();
                     if (c.tilt === 'W') store.back();
@@ -164,7 +188,14 @@ mgu.run({
                     else g.show(true);
                 }
             }
-            ui.onVisible(guard('fullview', syncFull));
+            ui.onVisible(guard('fullview', () => {
+                syncFull();
+                lc.tick();
+                if (ui.isVisible('MAIN')) {
+                    lastPoll = Date.now();
+                    store.poll().then(guard('after poll', audioSync));
+                }
+            }));
             setInterval(guard('fullview', syncFull), 500);
 
             /* ---------- UI + HMI fallback buttons ---------- */
@@ -174,15 +205,15 @@ mgu.run({
             });
 
             FS.setup(ctx);
-            ui.onClick('BTN_TOP', guard('top', () => store.goTop()));
-            ui.onClick('BTN_FAV', guard('fav', () => store.goFavorites()));
-            ui.onClick('BTN_NOW', guard('now', () => {
+            ui.onClick('BTN_TOP', wrapBtn('top', () => store.goTop()));
+            ui.onClick('BTN_FAV', wrapBtn('fav', () => store.goFavorites()));
+            ui.onClick('BTN_NOW', wrapBtn('now', () => {
                 if (store.active()) { S.page = 'player'; S.overlayUntil = Date.now() + 6000; }
             }));
-            ui.onClick('BTN_CHAT', guard('chat', () => store.toggleChat()));
-            ui.onClick('BTN_STOP', guard('stop', () => store.stop()));
-            if (typeof ctx.onBack === 'function') ctx.onBack(guard('back', () => store.back()));
-            if (typeof ctx.onScroll === 'function') ctx.onScroll(guard('scroll', (dy) => ui2.scroll(dy)));
+            ui.onClick('BTN_CHAT', wrapBtn('chat', () => store.toggleChat()));
+            ui.onClick('BTN_STOP', wrapBtn('stop', () => store.stop()));
+            if (typeof ctx.onBack === 'function') ctx.onBack(wrapBtn('back', () => store.back()));
+            if (typeof ctx.onScroll === 'function') ctx.onScroll(wrapBtn('scroll', (dy) => ui2.scroll(dy)));
 
             /* ---------- frame loop ---------- */
             ctx.loop('MAIN', 10, guard('draw', async () => {

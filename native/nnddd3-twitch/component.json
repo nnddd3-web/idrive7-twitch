@@ -1,7 +1,7 @@
 {
   "id": "nnddd3-twitch",
   "kind": "tool",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "GPL-3.0-or-later",
   "title": "Twitch service",
   "description": "Сервис для приложения Twitch: прямые эфиры Twitch (H.264 + AAC HLS), анонимный чат IRCv3 и обложки стримов. Видео декодируется на GPU в кадровый файл mgu-render, звук выводится через вход SmartXbar CarLife (287). Интернет идёт напрямую через mgu-uplink от uid 13279; плеер работает от nobody.",

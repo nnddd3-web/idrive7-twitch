@@ -27,6 +27,7 @@ async function createStage() {
     const mock = await createMockTwitch();
     const svc = createService({
         stateDir: path.join(tmp, 'state'),
+        artDir: path.join(tmp, 'art'),
         uid: null,
         exit: false,
         quiet: true,
@@ -44,7 +45,7 @@ async function createStage() {
     });
     svc.start();
 
-    const values = { quality: '720p60', lang: 'ru', chatDefault: true, gain: '9', even: false, wheel: true };
+    const values = { quality: '720p60', lang: 'ru', chatDefault: true, gain: '9', even: false, wheel: true, bgMode: 'stop', parkStopMin: '60' };
     const settings = { get: (k) => values[k], set: (k, v) => { values[k] = v; } };
     const store = createStore({ ask: (m) => svc.command(m), setImage: record.setImage, settings });
     const S = store.S;
@@ -70,7 +71,7 @@ async function createStage() {
 
     const ui2 = createUi({
         store, B, M, btn,
-        env: { W, VID, version: '0.1.0', videoReady: () => false, previewStandIn },
+        env: { W, VID, version: '0.1.1', videoReady: () => false, previewStandIn },
     });
 
     function frame() {

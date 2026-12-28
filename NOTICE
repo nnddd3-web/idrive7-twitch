@@ -1,0 +1,43 @@
+idrive7-twitch
+===============
+
+An unofficial Twitch client for the BMW iDrive 7 (MGU) head unit with Russian UI,
+switchable video + live chat split view on the 1920x720 centre screen, categories,
+search, and favorites. Not affiliated with or endorsed by Twitch Interactive, Inc.
+or BMW AG.
+
+Licences by directory:
+
+  apps/nnddd3_twitch/, tools/, test/, root files   MIT (LICENSE)
+  native/nnddd3-twitch/, native/tvh-player/        GPL-3.0-or-later (own LICENSE files)
+  kit/                                             MIT (kit/LICENSE.idrive7-apps, kit/LICENSE.nickgcode)
+
+The OAP app (MIT) and the streaming/player service (GPL-3.0-or-later) are separate
+programs communicating over a Unix domain socket.
+
+Upstream projects and credits:
+
+  clucraft/jellyfin-idrive (Drivefin) — https://github.com/clucraft/jellyfin-idrive
+    Video-capable kit/ copy, architectural reference (service/client/player/caraudio/fullview),
+    keyboard model, and prebuilt tvh-player binary + corresponding source tree.
+
+  M850i-amn/idrive7-apps — https://github.com/M850i-amn/idrive7-apps
+    Full-screen touch kit (kit/runtime/fullscreen.js), mgu-render/1 video op support,
+    car audio routing (source 287 -> MediaSink_Front 1024), and tvh-player service pattern.
+
+  cauliflowermossgrape/idrive7-apps — https://github.com/cauliflowermossgrape/idrive7-apps
+    Base MGU App Kit and Russian Cyrillic glyph atlas (kit/runtime/fonts/cyrillic.json,
+    Ubuntu font under Ubuntu Font Licence 1.0).
+
+  aurelmarius/bmw-apps — https://github.com/aurelmarius/bmw-apps
+    Original TVH Player service and player. GPL-3.0-or-later.
+
+  JustAnotherPU (moonride), Robert Nisipeanu (mgu-store, mgu-render)
+    GPU decoder pipeline and SmartXbar CarLife audio routing (source 287).
+
+  leschi/mgu-media-client — MIT, Copyright (c) 2026 Leopold Poechinger / IbexData GmbH
+    On-screen keyboard state machine model.
+
+  jpeg-js 0.4.4 — BSD-3-Clause / Apache-2.0 (native/nnddd3-twitch/LICENSE.jpeg-js)
+  FFmpeg — LGPL-2.1-or-later (native/nnddd3-twitch/FFMPEG-LICENSE)
+  certifi / Mozilla CA list — MPL-2.0 (native/nnddd3-twitch/cacert.pem)

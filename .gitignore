@@ -1,0 +1,9 @@
+.cache/
+dist/
+oap-sdk/
+*.mgu
+*.tgz
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/

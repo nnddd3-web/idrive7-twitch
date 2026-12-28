@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=nnddd3-twitch control socket (for the Twitch app)
+
+[Socket]
+ListenStream=/run/nnddd3-twitch.sock
+SocketMode=0600
+RemoveOnStop=yes
+ExecStartPost=-/bin/sh -c 'ulimit -c 1; exec /usr/bin/node /var/opt/nnddd3-twitch/current/sockgroup.js'
+LimitCORE=1
+
+[Install]
+WantedBy=sockets.target

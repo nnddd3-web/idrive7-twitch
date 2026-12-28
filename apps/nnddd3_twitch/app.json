@@ -1,0 +1,102 @@
+{
+  "id": "nnddd3_twitch",
+  "title": "Twitch",
+  "description": "Прямые эфиры Twitch на экране iDrive 7: популярные стримы (RU / Все), категории, поиск, избранное и живой чат справа от видео в режиме разделённого экрана 1280×720 + 640×720 либо видео на весь экран 1920×720. Видео и звук работают как на стоянке, так и в движении. Без входа в аккаунт.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OATW",
+  "mguHmi": ["ID7"],
+  "requires": {
+    "nnddd3-twitch": "0.1.0"
+  },
+  "needs": ["renderer"],
+  "signals": {
+    "de.bmw.infotainment.controlelements.SteeringWheelPushButton": {
+      "_instances": "1",
+      "statusSearchSwitch1": "rs",
+      "_optional": "переключение стримов кнопками на руле"
+    },
+    "org.genivi.am.commandinterface.CommandControl": {
+      "_instances": "1",
+      "_methods": ["connect", "disconnect", "getListMainConnections"],
+      "_optional": "звук в динамиках автомобиля"
+    },
+    "org.genivi.am.routinginterface.RoutingControlObserver": {
+      "_instances": "1",
+      "_methods": ["hookSourceAvailablityStatusChange"],
+      "_optional": "звук в динамиках автомобиля"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Twitch",
+      "fullscreen": true,
+      "buttons": [
+        ["BTN_TOP", "Популярное"],
+        ["BTN_FAV", "Избранное"],
+        ["BTN_NOW", "В эфире"],
+        ["BTN_CHAT", "Чат"],
+        ["BTN_STOP", "Стоп"],
+        ["BTN_SETTINGS", "Настройки"]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "quality",
+      "label": "Качество видео по умолчанию",
+      "type": "choice",
+      "default": "720p60",
+      "options": [
+        ["720p60", "720p60 (рекомендуется)"],
+        ["source", "Источник (макс. H.264)"],
+        ["720p", "720p30"],
+        ["480p", "480p"],
+        ["360p", "360p (слабый сигнал)"],
+        ["audio_only", "Только звук"]
+      ]
+    },
+    {
+      "key": "lang",
+      "label": "Язык популярных эфиров",
+      "type": "choice",
+      "default": "ru",
+      "options": [
+        ["ru", "Русский (RU)"],
+        ["all", "Все языки"]
+      ]
+    },
+    {
+      "key": "chatDefault",
+      "label": "Открывать видео сразу с чатом справа",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "gain",
+      "label": "Уровень громкости",
+      "type": "choice",
+      "default": "9",
+      "options": [
+        ["0", "Как в эфире (0 дБ)"],
+        ["6", "+6 дБ"],
+        ["9", "+9 дБ (уровень радио)"],
+        ["12", "+12 дБ"]
+      ]
+    },
+    {
+      "key": "even",
+      "label": "Выравнивать тихую/громкую речь (компрессор)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "wheel",
+      "label": "Переключение эфиров кнопками на руле",
+      "type": "bool",
+      "default": true
+    }
+  ]
+}
